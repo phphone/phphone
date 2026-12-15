@@ -5,6 +5,12 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto se adhiere al [Versionamiento Semántico](https://semver.org/spec/v2.0.0.html).
 
+## [v1.0.4] - 2026-12-01
+### Agregado
+- **Compartir Archivos Nativos (`Device::shareFile()`):** Se añadió `Device::shareFile(string $path, string $mime = '*/*', string $title = 'Compartir'): bool` en `src/Phphone/Device.php` para compartir archivos locales (`.html`, `.pdf`, `.sqlite`, etc.) mediante el menú nativo del sistema (WhatsApp, Google Drive, Telegram, Descargas, etc.).
+- **Soporte FileProvider en Android:** Se configuró `androidx.core.content.FileProvider` en `AndroidManifest.xml` con `res/xml/file_paths.xml` (`<files-path name="app_files" path="." />`) y se implementó el handler `/api/shareFile` en `KieWebServer.kt` y `MainActivity.kt` usando `Intent.ACTION_SEND` con `FLAG_GRANT_READ_URI_PERMISSION`.
+- **Soporte en iOS:** Se implementó `/api/shareFile` en `ViewController.swift` usando `URL(fileURLWithPath:)` y `UIActivityViewController`.
+
 ## [v1.0.3] - 2026-11-05
 ### Agregado
 - **Navegación Predictiva y Gestos de Retroceso Modernos en Android:** Se incorporó `android:enableOnBackInvokedCallback="true"` y el registro nativo de `OnBackInvokedDispatcher` en `MainActivity.kt` para Android 13+ (API 33 a Android 16+). Los gestos del sistema delegan automáticamente al historial del WebView (`canGoBack()` -> `goBack()`) con cierre limpio al vaciar el stack.

@@ -772,6 +772,19 @@ class MainActivity : Activity() {
         startActivity(shareIntent)
     }
 
+    fun shareFile(path: String, mime: String, title: String) {
+        val file = java.io.File(path)
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+        val sendIntent = Intent().apply {
+            action = Intent.ACTION_SEND
+            type = mime.ifEmpty { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val shareIntent = Intent.createChooser(sendIntent, title.ifEmpty { "Compartir" })
+        startActivity(shareIntent)
+    }
+
     fun toggleFlashlight(on: Boolean) {
         try {
             val cameraManager = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager

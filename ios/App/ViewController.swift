@@ -55,7 +55,7 @@ class PassthroughWebView: WKWebView {
     }
 }
 
-class ViewController: UIViewController, WKNavigationDelegate, CLLocationManagerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
+class ViewController: UIViewController, WKNavigationDelegate, WKURLSchemeHandler, CLLocationManagerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
 
     static var KIE_ZOOM_ENABLED = false // CONFIG_ZOOM
 
@@ -126,6 +126,7 @@ class ViewController: UIViewController, WKNavigationDelegate, CLLocationManagerD
         }
 
         webConfiguration.userContentController.add(self, name: "Kie")
+        webConfiguration.setURLSchemeHandler(self, forURLScheme: "phphone")
 
         nativeWebView = WKWebView(frame: .zero)
         nativeWebView.isHidden = true
@@ -249,13 +250,13 @@ class ViewController: UIViewController, WKNavigationDelegate, CLLocationManagerD
         // Auto-detección SPA Web (index.html) o PHP Nativo (index.php)
         let indexHtmlPath = kieAppPath.appendingPathComponent("src/index.html").path
         if fileManager.fileExists(atPath: indexHtmlPath) {
-            print("index.html detectado, arrancando en modo SPA Web")
-            if let url = URL(string: "http://127.0.0.1:8081/index.html") {
+            print("index.html detectado, arrancando en modo SPA Web (phphone://)")
+            if let url = URL(string: "phphone://localhost/index.html") {
                 webView.load(URLRequest(url: url))
             }
         } else {
-            print("Arrancando motor PHP por defecto")
-            if let url = URL(string: "http://127.0.0.1:8081/") {
+            print("Arrancando motor PHP por defecto (phphone://)")
+            if let url = URL(string: "phphone://localhost/") {
                 webView.load(URLRequest(url: url))
             }
         }
@@ -765,6 +766,18 @@ class ViewController: UIViewController, WKNavigationDelegate, CLLocationManagerD
             return GCDWebServerDataResponse(jsonObject: ["success": true])!
         }
 
+        if path == "/api/shareFile" {
+            let params = request.query ?? [:]
+            let filePath = params["path"] ?? ""
+
+            DispatchQueue.main.async {
+                let fileUrl = URL(fileURLWithPath: filePath)
+                let avc = UIActivityViewController(activityItems: [fileUrl], applicationActivities: nil)
+                self.present(avc, animated: true)
+            }
+            return GCDWebServerDataResponse(jsonObject: ["success": true])!
+        }
+
         if path == "/api/battery" {
             var level = -1
             var isCharging = false
@@ -1093,7 +1106,7 @@ class ViewController: UIViewController, WKNavigationDelegate, CLLocationManagerD
         let urlString = url.absoluteString
         
         // 1. Es nuestra app: Dejamos que el WebView lo cargue internamente
-        if urlString.hasPrefix("http://127.0.0.1") || urlString.hasPrefix("file://") {
+        if urlString.hasPrefix("phphone://") || urlString.hasPrefix("http://127.0.0.1") || urlString.hasPrefix("file://") {
             decisionHandler(.allow)
             return
         }
@@ -1106,6 +1119,71 @@ class ViewController: UIViewController, WKNavigationDelegate, CLLocationManagerD
         }
         
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        print("❌ [WKWebView] Error en navegación provisional: \(error.localizedDescription)")
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        print("❌ [WKWebView] Error de navegación: \(error.localizedDescription)")
+    }
+
+    // --- 🌐 WKURLSchemeHandler: Esquema nativo phphone:// (sin ATS / HTTP plano) ---
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else {
+            urlSchemeTask.didFailWithError(NSError(domain: "PhphoneScheme", code: -1, userInfo: [NSLocalizedDescriptionKey: "URL inválida"]))
+            return
+        }
+
+        let path = url.path.isEmpty ? "/" : url.path
+        let method = urlSchemeTask.request.httpMethod ?? "GET"
+        let fileManager = FileManager.default
+        let documentsPath = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let appPath = documentsPath.appendingPathComponent("kie_app")
+
+        let fileExtension = URL(fileURLWithPath: path).pathExtension.lowercased()
+        if fileExtension.isEmpty || fileExtension == "php" {
+            let querySuffix = url.query.map { "?\($0)" } ?? ""
+            let normalizedUrl = "http://127.0.0.1:8081\(path)\(querySuffix)"
+            let responseStr = KieEngine.executePHPRequest(normalizedUrl, method: method, appPath: appPath.path) ?? ""
+            let data = responseStr.data(using: .utf8) ?? Data()
+            let mime = path.hasPrefix("/api/") ? "application/json; charset=utf-8" : "text/html; charset=utf-8"
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": mime, "Content-Length": "\(data.count)"])!
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+            return
+        }
+
+        let relativePath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        let targetFilePath = appPath.appendingPathComponent("src").appendingPathComponent(relativePath).path
+        if fileManager.fileExists(atPath: targetFilePath) {
+            let mimeType = getMimeType(forPath: targetFilePath)
+            do {
+                var data = try Data(contentsOf: URL(fileURLWithPath: targetFilePath))
+                if KieSecrets.isEncrypted, let decryptedData = data.decryptAES256(keyHex: KieSecrets.aesKeyHex) {
+                    data = decryptedData
+                }
+                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": mimeType, "Content-Length": "\(data.count)"])!
+                urlSchemeTask.didReceive(response)
+                urlSchemeTask.didReceive(data)
+                urlSchemeTask.didFinish()
+            } catch {
+                urlSchemeTask.didFailWithError(error)
+            }
+            return
+        }
+
+        let notFoundData = "Not Found".data(using: .utf8) ?? Data()
+        let notFoundResponse = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain; charset=utf-8", "Content-Length": "\(notFoundData.count)"])!
+        urlSchemeTask.didReceive(notFoundResponse)
+        urlSchemeTask.didReceive(notFoundData)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        // No-op: las respuestas se entregan de forma síncrona en memoria
     }
 
     // --- 📍 DELEGADO DE UBICACIÓN GPS ---

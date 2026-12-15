@@ -231,6 +231,18 @@ class Device {
     }
 
     /**
+     * Comparte un archivo local mediante el menú nativo de compartir
+     * @param string $path Ruta absoluta del archivo
+     * @param string $mime Tipo MIME del archivo
+     * @param string $title Título del selector de compartir
+     */
+    public static function shareFile(string $path, string $mime = '*/*', string $title = 'Compartir'): bool {
+        $endpoint = '/api/shareFile?path=' . urlencode($path) . '&mime=' . urlencode($mime) . '&title=' . urlencode($title);
+        $response = @file_get_contents(self::BRIDGE_URL . $endpoint, false, stream_context_create(['http' => ['timeout' => 5]]));
+        return $response !== false;
+    }
+
+    /**
      * Obtiene el estado de la batería
      * @return array|false ['level' => int (0-100), 'isCharging' => bool]
      */

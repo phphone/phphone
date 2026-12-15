@@ -194,6 +194,17 @@ class KieWebServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0
                     }
                     response = newFixedLengthResponse(Response.Status.OK, "application/json", "{\"success\":true}")
                 }
+                "/api/shareFile" -> {
+                    val activity = context as MainActivity
+                    val path = params["path"]?.firstOrNull() ?: ""
+                    val mime = params["mime"]?.firstOrNull() ?: "*/*"
+                    val title = params["title"]?.firstOrNull() ?: "Compartir"
+
+                    Handler(Looper.getMainLooper()).post {
+                        activity.shareFile(path, mime, title)
+                    }
+                    response = newFixedLengthResponse(Response.Status.OK, "application/json", "{\"success\":true}")
+                }
                 "/api/battery" -> {
                     val bm = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
                     val level = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
